@@ -1,13 +1,24 @@
 // src/ResetPassword.jsx
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { supabase, updatePasswordTimestamp } from "./supabase";
 
-export default function ResetPassword({ onComplete }) {
+export default function ResetPassword({
+  onComplete,
+  requireCurrentPassword = true,
+  subtitle,
+  onSignOut,
+}) {
+  const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [needsCurrentPassword, setNeedsCurrentPassword] = useState(requireCurrentPassword);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    setNeedsCurrentPassword(requireCurrentPassword);
+  }, [requireCurrentPassword]);
 
   const checkStrength = (pass) => {
     if (!pass) return 0;
@@ -22,6 +33,10 @@ export default function ResetPassword({ onComplete }) {
 
   const handleUpdatePassword = async (e) => {
     e.preventDefault();
+    if (needsCurrentPassword && !currentPassword) {
+      setError("Please enter your current password.");
+      return;
+    }
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
@@ -36,7 +51,10 @@ export default function ResetPassword({ onComplete }) {
     setMessage("");
 
     try {
-      const { error: updateErr } = await supabase.auth.updateUser({ password });
+      const payload = needsCurrentPassword
+        ? { password, current_password: currentPassword }
+        : { password };
+      const { error: updateErr } = await supabase.auth.updateUser(payload);
       if (updateErr) throw updateErr;
 
       // Update password_changed_at using the shared helper for consistency
@@ -50,6 +68,9 @@ export default function ResetPassword({ onComplete }) {
         if (onComplete) onComplete();
       }, 2000);
     } catch (err) {
+      if (err?.message?.toLowerCase().includes("current password required") && !needsCurrentPassword) {
+        setNeedsCurrentPassword(true);
+      }
       setError(err.message || "Failed to update password.");
     } finally {
       setLoading(false);
@@ -59,6 +80,14 @@ export default function ResetPassword({ onComplete }) {
   const strength = checkStrength(password);
   const strengthColors = ["#e05a5a", "#e05a5a", "#d4a017", "#2ea043", "#56d364", "#56d364"];
   const strengthLabels = ["Very Weak", "Weak", "Fair", "Good", "Strong", "Very Strong"];
+  const labelStyle = {
+    display: "block", fontSize: 13, fontWeight: 700, color: "#8b949e",
+    marginBottom: 8, letterSpacing: 0.5, textTransform: "uppercase"
+  };
+  const inputStyle = {
+    width: "100%", padding: "14px 16px", borderRadius: 12, border: "1px solid #30363d", background: "#0d1117",
+    color: "#e6edf3", fontSize: 15, outline: "none", boxSizing: "border-box", fontFamily: "inherit"
+  };
 
   return (
     <div style={{
@@ -82,7 +111,7 @@ export default function ResetPassword({ onComplete }) {
         </div>
         <h1 style={{ margin: "0 0 8px", color: "#e6edf3", fontSize: 26, fontWeight: 800 }}>New Password</h1>
         <p style={{ color: "#8b949e", fontSize: 15, margin: "0 0 32px", lineHeight: 1.5 }}>
-          Create a secure password for your account.
+          {subtitle || "Create a secure password for your account."}
         </p>
 
         {error && (
@@ -97,12 +126,24 @@ export default function ResetPassword({ onComplete }) {
         )}
 
         <form onSubmit={handleUpdatePassword}>
+          {needsCurrentPassword && (
+            <div style={{ marginBottom: 16, textAlign: "left" }}>
+              <label style={labelStyle}>Current Password</label>
+              <input
+                type="password"
+                autoComplete="current-password"
+                placeholder="••••••••"
+                value={currentPassword}
+                onChange={e => setCurrentPassword(e.target.value)}
+                required
+                style={inputStyle}
+              />
+            </div>
+          )}
+
           <div style={{ marginBottom: 16, textAlign: "left" }}>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#8b949e", marginBottom: 8, letterSpacing: 0.5, textTransform: "uppercase" }}>New Password</label>
-            <input type="password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value.trim())} required minLength={8} style={{
-              width: "100%", padding: "14px 16px", borderRadius: 12, border: "1px solid #30363d", background: "#0d1117",
-              color: "#e6edf3", fontSize: 15, outline: "none", boxSizing: "border-box", fontFamily: "inherit"
-            }} />
+            <label style={labelStyle}>New Password</label>
+            <input type="password" autoComplete="new-password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value.trim())} required minLength={8} style={inputStyle} />
           </div>
 
           {password.length > 0 && (
@@ -119,11 +160,8 @@ export default function ResetPassword({ onComplete }) {
           )}
 
           <div style={{ marginBottom: 24, textAlign: "left" }}>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#8b949e", marginBottom: 8, letterSpacing: 0.5, textTransform: "uppercase" }}>Confirm Password</label>
-            <input type="password" placeholder="••••••••" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value.trim())} required minLength={8} style={{
-              width: "100%", padding: "14px 16px", borderRadius: 12, border: "1px solid #30363d", background: "#0d1117",
-              color: "#e6edf3", fontSize: 15, outline: "none", boxSizing: "border-box", fontFamily: "inherit"
-            }} />
+            <label style={labelStyle}>Confirm Password</label>
+            <input type="password" autoComplete="new-password" placeholder="••••••••" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value.trim())} required minLength={8} style={inputStyle} />
           </div>
 
           <button disabled={loading} style={{
@@ -134,6 +172,19 @@ export default function ResetPassword({ onComplete }) {
             {loading ? "Updating..." : "Set New Password"}
           </button>
         </form>
+
+        {onSignOut && (
+          <button
+            type="button"
+            onClick={onSignOut}
+            style={{
+              marginTop: 18, background: "none", border: "none", color: "#8b949e",
+              fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit"
+            }}
+          >
+            Forgot current password? Sign out to reset
+          </button>
+        )}
       </div>
     </div>
   );

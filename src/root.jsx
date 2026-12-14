@@ -1,26 +1,29 @@
 // src/Root.jsx
 import { useState, useEffect } from "react";
-import { supabase } from "./supabase";
+import { supabase, signOut } from "./supabase";
 import SignIn from "./SignIn";
 import ResetPassword from "./ResetPassword";
 import ChamaApp from "./chama-system";
 
 export default function Root() {
   const [session, setSession] = useState(undefined);
-  const [isRecovering, setIsRecovering] = useState(false);
+  const [passwordResetMode, setPasswordResetMode] = useState(null); // null | "recovery" | "expired"
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       setSession(session);
       if (event === "PASSWORD_RECOVERY") {
-        setIsRecovering(true);
-      } else if (session?.user) {
+        setPasswordResetMode("recovery");
+      } else if (event === "SIGNED_OUT" || !session) {
+        setPasswordResetMode(null);
+      } else if (session?.user && event !== "USER_UPDATED") {
         checkPasswordExpiration(session.user.id);
       }
     });
 
     // Initial check if session exists
     supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
       if (session?.user) checkPasswordExpiration(session.user.id);
     });
 
@@ -33,7 +36,7 @@ export default function Root() {
         .from("members")
         .select("password_changed_at")
         .eq("auth_id", userId)
-        .single();
+        .maybeSingle();
       
       if (member && member.password_changed_at) {
         const lastChanged = new Date(member.password_changed_at);
@@ -41,7 +44,7 @@ export default function Root() {
         ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
         
         if (lastChanged < ninetyDaysAgo) {
-          setIsRecovering(true);
+          setPasswordResetMode((prev) => (prev === "recovery" ? "recovery" : "expired"));
         }
       }
     } catch (err) {
@@ -61,8 +64,20 @@ export default function Root() {
     );
   }
 
-  if (isRecovering) {
-    return <ResetPassword onComplete={() => setIsRecovering(false)} />;
+  if (passwordResetMode) {
+    const isRecovery = passwordResetMode === "recovery";
+    return (
+      <ResetPassword
+        requireCurrentPassword={!isRecovery}
+        subtitle={
+          isRecovery
+            ? "Create a secure password for your account."
+            : "Your password has expired. Enter your current password and choose a new one."
+        }
+        onSignOut={isRecovery ? undefined : signOut}
+        onComplete={() => setPasswordResetMode(null)}
+      />
+    );
   }
 
   if (!session) {

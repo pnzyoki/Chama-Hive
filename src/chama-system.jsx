@@ -2317,7 +2317,11 @@ export default function ChamaApp({ session }) {
             <button onClick={() => setView("profile")} style={{ background: "none", border: "none", color: t.textSub, fontSize: 13, fontWeight: 700, cursor: "pointer", marginBottom: 20, display: "flex", alignItems: "center", gap: 6 }}>
               ← Back to Profile
             </button>
-            <ResetPassword onComplete={() => { setView("profile"); showToast("Password changed successfully."); }} />
+            <ResetPassword
+              requireCurrentPassword={true}
+              subtitle="Enter your current password and choose a new password."
+              onComplete={() => { setView("profile"); showToast("Password changed successfully."); }}
+            />
           </div>
         )}
       </div>
